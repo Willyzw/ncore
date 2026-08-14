@@ -28,6 +28,7 @@ from ncore.impl.common.transformations import (
     PoseGraphInterpolator,
     PoseInterpolator,
     is_within_3d_bboxes,
+    se3_inverse,
 )
 from ncore.impl.common.util import unpack_optional
 from ncore.impl.data import types
@@ -88,6 +89,35 @@ class TestIsWithin3DBBox(unittest.TestCase):
     def test_inliner_points_inside_bboxes(self):
         """Test to verify that points inside the bounding boxes are correctly classified as inside"""
         self.assertTrue(is_within_3d_bboxes(self.inliner_points, self.inliner_bboxes).all())
+
+    def test_empty_bboxes(self):
+        """A frame with no cuboids is a valid input and must yield an empty [N, 0] result"""
+        result = is_within_3d_bboxes(self.pc, np.zeros((0, 9), dtype=np.float32))
+
+        self.assertEqual(result.shape, (self.pc.shape[0], 0))
+        self.assertEqual(result.dtype, np.bool_)
+        # the natural downstream reduction must report "in no box" rather than raising
+        self.assertFalse(result.any(axis=1).any())
+
+
+class TestSe3Inverse(unittest.TestCase):
+    def test_empty_batch(self):
+        """An empty batch must invert to an empty batch rather than raising"""
+        result = se3_inverse(np.zeros((0, 4, 4), dtype=np.float32), unbatch=False)
+
+        self.assertEqual(result.shape, (0, 4, 4))
+        self.assertEqual(result.dtype, np.float32)
+
+    def test_inverse_round_trip(self):
+        """Guard the batched path the empty-batch fix touches"""
+        rng = np.random.default_rng(41)
+        poses = np.tile(np.eye(4, dtype=np.float64), (8, 1, 1))
+        poses[:, :3, :3] = R.from_euler("xyz", rng.random((8, 3)) * 2 * np.pi).as_matrix()
+        poses[:, :3, 3] = rng.random((8, 3)) * 10.0
+
+        identity = se3_inverse(poses, unbatch=False) @ poses
+
+        np.testing.assert_allclose(identity, np.tile(np.eye(4), (8, 1, 1)), atol=1e-12)
 
 
 class TestHalfClosedInterval(unittest.TestCase):

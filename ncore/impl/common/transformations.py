@@ -402,7 +402,10 @@ def se3_inverse(T: np.ndarray, unbatch: bool = True) -> np.ndarray:
 
     # batch dimensions unconditionally
     T = T.reshape((-1, 4, 4))
-    ret = np.stack([np.eye(4, dtype=T.dtype)] * len(T), axis=0)
+    # np.stack over a list comprehension raises "need at least one array to stack" for an empty
+    # batch; np.tile yields the correct (0, 4, 4) instead. An empty batch is a normal input --
+    # is_within_3d_bboxes() reaches here whenever a frame carries no cuboids.
+    ret = np.tile(np.eye(4, dtype=T.dtype), (len(T), 1, 1))
     ret[:, :3, :3] = (Rt := T[:, :3, :3].transpose(0, 2, 1))
     ret[:, :3, 3:] = np.negative(Rt @ T[:, :3, 3:])
 
